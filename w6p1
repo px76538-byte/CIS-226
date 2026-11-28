@@ -1,0 +1,27 @@
+def risk_level(score):
+    if score >= 20:
+        return "Critical"
+    elif score >= 10:
+        return "High"
+    elif score >= 5:
+        return "Medium"
+    else:
+        return "Low"
+
+risks["Inherent_Risk"] = (
+    risks["Inherent_Likelihood"] *
+    risks["Inherent_Impact"]
+)
+
+risks["Residual_Risk"] = (
+    risks["Residual_Likelihood"] *
+    risks["Residual_Impact"]
+)
+
+risks["Inherent_Level"] = (
+    risks["Inherent_Risk"].apply(risk_level)
+)
+
+risks["Residual_Level"] = (
+    risks["Residual_Risk"].apply(risk_level)
+)
