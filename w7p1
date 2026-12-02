@@ -1,0 +1,188 @@
+
+import argparse
+from http.cookies import SimpleCookie, CookieError
+from urllib.parse import urlsplit
+import requests
+
+# Security headers and recommendations
+HEADERS = {
+    "Content-Security-Policy":
+        "Define a restrictive content security policy.",
+
+    "Strict-Transport-Security":
+        "Enable HSTS on HTTPS responses.",
+
+    "X-Frame-Options":
+        "Use DENY or SAMEORIGIN, or CSP frame-ancestors.",
+
+    "X-Content-Type-Options":
+        "Set the value to nosniff.",
+
+    "Referrer-Policy":
+        "Use a restrictive referrer policy."
+}
+
+
+# Analyze security headers and cookies
+def analyze(headers, cookies, url):
+    findings = []
+
+    # Check security headers
+    for name, advice in HEADERS.items():
+
+        if (name == "Strict-Transport-Security"
+                and urlsplit(url).scheme != "https"):
+
+            findings.append(
+                ("INFO", name, "HSTS requires HTTPS.")
+            )
+
+        elif not headers.get(name, "").strip():
+
+            findings.append(
+                ("REVIEW", name, advice)
+            )
+
+        elif (name == "X-Content-Type-Options"
+              and headers[name].lower().strip() != "nosniff"):
+
+            findings.append(
+                ("REVIEW", name, advice)
+            )
+
+        else:
+
+            findings.append(
+                ("PRESENT", name,
+                 "Present; review policy effectiveness.")
+            )
+
+    # Check whether cookies exist
+    if not cookies:
+        findings.append(
+            ("INFO", "Cookies",
+             "No Set-Cookie headers observed.")
+        )
+
+    # Analyze cookie security attributes
+    for raw in cookies:
+        parsed = SimpleCookie()
+
+        try:
+            parsed.load(raw)
+
+        except CookieError:
+            pass
+
+        if not parsed:
+            findings.append(
+                ("REVIEW", "Cookie",
+                 "Could not parse cookie.")
+            )
+
+        for name, cookie in parsed.items():
+
+            for attribute in ("secure", "httponly", "samesite"):
+
+                value = cookie[attribute]
+                valid = bool(value)
+
+                if attribute == "samesite":
+                    valid = value.lower() in (
+                        "strict", "lax", "none"
+                    )
+
+                findings.append(
+                    (
+                        "PRESENT" if valid else "REVIEW",
+                        f"{name}: {attribute}",
+                        "Attribute present." if valid else
+                        f"Review and configure {attribute} as appropriate."
+                    )
+                )
+
+            # SameSite=None requires Secure
+            if (cookie["samesite"].lower() == "none"
+                    and not cookie["secure"]):
+
+                findings.append(
+                    ("REVIEW", name,
+                     "SameSite=None requires Secure.")
+                )
+
+    return findings
+
+
+# Main program
+def main():
+
+    parser = argparse.ArgumentParser(
+        description="Passive authorized web security check"
+    )
+
+    parser.add_argument(
+        "url",
+        nargs="?",
+        default="http://localhost:3000"
+    )
+
+    args = parser.parse_args()
+    target = urlsplit(args.url)
+
+    # Validate the target URL
+    if (target.scheme not in ("http", "https")
+            or not target.hostname
+            or target.username
+            or target.password):
+
+        parser.error(
+            "Enter a valid HTTP(S) URL without credentials."
+        )
+
+    # Send a passive HTTP request
+    try:
+
+        with requests.get(
+            args.url,
+            timeout=5,
+            allow_redirects=False,
+            stream=True
+        ) as response:
+
+            print("HTTP status:", response.status_code)
+
+            if 300 <= response.status_code < 400:
+                print(
+                    "Redirect not followed; "
+                    "findings apply to this response only."
+                )
+
+            findings = analyze(
+                response.headers,
+                response.raw.headers.getlist("Set-Cookie"),
+                args.url
+            )
+
+            # Display security findings
+            for status, item, message in findings:
+                print(f"[{status}] {item}: {message}")
+
+            # Display total security issues
+            print(
+                "Items requiring review:",
+                sum(
+                    status == "REVIEW"
+                    for status, _, _ in findings
+                )
+            )
+
+    except requests.RequestException as error:
+        print("Request failed:", type(error).__name__)
+        return 1
+
+    return 0
+
+
+# Execute the program
+if __name__ == "__main__":
+    raise SystemExit(main())
