@@ -1,0 +1,167 @@
+# CIS 226 - Project 2
+# Secure Code Pattern Analyzer
+
+import ast
+from pathlib import Path
+
+# Folder containing instructor-provided Python files
+FOLDER = Path(__file__).resolve().parent / "source_files"
+
+
+# Function to analyze Python source files
+def analyze_file(file_path):
+
+    findings = []
+
+    try:
+        source = file_path.read_text(encoding="utf-8")
+        tree = ast.parse(source)
+
+    except SyntaxError as error:
+        findings.append((
+            error.lineno,
+            "Syntax Error",
+            "Correct the Python syntax."
+        ))
+        return findings
+
+    except (OSError, UnicodeError):
+        findings.append((
+            0,
+            "File Error",
+            "Check file permissions and encoding."
+        ))
+        return findings
+
+    # Examine the Python source code
+    for node in ast.walk(tree):
+
+        # Check for hardcoded passwords
+        if isinstance(node, ast.Assign):
+
+            for target in node.targets:
+
+                if isinstance(target, ast.Name):
+
+                    if target.id.lower() in (
+                        "password", "passwd", "secret", "api_key"
+                    ):
+
+                        if isinstance(node.value, ast.Constant):
+
+                            if isinstance(node.value.value, str):
+
+                                findings.append((
+                                    node.lineno,
+                                    "Hardcoded Credential",
+                                    "Use environment variables."
+                                ))
+
+        # Check function calls
+        if isinstance(node, ast.Call):
+
+            if isinstance(node.func, ast.Attribute):
+
+                function = node.func.attr
+
+                module = (
+                    node.func.value.id
+                    if isinstance(node.func.value, ast.Name)
+                    else ""
+                )
+
+                # Check for weak hashing algorithms
+                if module == "hashlib":
+
+                    if function in ("md5", "sha1"):
+
+                        findings.append((
+                            node.lineno,
+                            "Weak Hashing Algorithm",
+                            "Use SHA-256 or stronger where appropriate."
+                        ))
+
+                # Check for insecure subprocess commands
+                if module == "subprocess":
+
+                    for keyword in node.keywords:
+
+                        if keyword.arg == "shell":
+
+                            if isinstance(keyword.value, ast.Constant):
+
+                                if keyword.value.value is True:
+
+                                    findings.append((
+                                        node.lineno,
+                                        "Insecure Subprocess",
+                                        "Use shell=False."
+                                    ))
+
+                # Check for disabled SSL verification
+                if module == "requests":
+
+                    for keyword in node.keywords:
+
+                        if keyword.arg == "verify":
+
+                            if isinstance(keyword.value, ast.Constant):
+
+                                if keyword.value.value is False:
+
+                                    findings.append((
+                                        node.lineno,
+                                        "SSL Verification Disabled",
+                                        "Enable certificate verification."
+                                    ))
+
+    return sorted(findings)
+
+
+# Main program
+def main():
+
+    print("=" * 55)
+    print("CIS 226 - Secure Code Pattern Analyzer")
+    print("=" * 55)
+
+    if not FOLDER.is_dir():
+        print("Source folder not found:", FOLDER)
+        return
+
+    total_files = 0
+    total_findings = 0
+
+    # Scan all Python files in the source folder
+    for file_path in sorted(FOLDER.glob("*.py")):
+
+        total_files += 1
+
+        print("\nScanning:", file_path.name)
+
+        findings = analyze_file(file_path)
+
+        if not findings:
+            print("No selected insecure patterns detected.")
+
+        else:
+
+            for line, issue, recommendation in findings:
+
+                print(f"Line: {line}")
+                print(f"Issue: {issue}")
+                print(f"Recommendation: {recommendation}")
+                print("-" * 40)
+
+        total_findings += len(findings)
+
+    # Display final summary
+    print("\n" + "=" * 55)
+    print("ANALYSIS SUMMARY")
+    print("Total files scanned:", total_files)
+    print("Total findings:", total_findings)
+    print("=" * 55)
+
+
+if __name__ == "__main__":
+    main()
