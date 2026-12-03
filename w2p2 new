@@ -1,0 +1,99 @@
+import socket
+import ssl
+import csv
+from datetime import datetime
+
+
+def grab_banner(target, port):
+    try:
+        with socket.create_connection(
+            (target, port), timeout=3
+        ) as connection:
+
+            connection.settimeout(3)
+
+            if port == 443:
+                context = ssl.create_default_context()
+
+                with context.wrap_socket(
+                    connection, server_hostname=target
+                ) as secure_connection:
+
+                    request = (
+                        f"HEAD / HTTP/1.1\r\n"
+                        f"Host: {target}\r\n"
+                        "Connection: close\r\n\r\n"
+                    )
+
+                    secure_connection.sendall(request.encode())
+                    banner = secure_connection.recv(4096)
+
+            else:
+                if port in [80, 8080]:
+                    request = (
+                        f"HEAD / HTTP/1.1\r\n"
+                        f"Host: {target}\r\n"
+                        "Connection: close\r\n\r\n"
+                    )
+
+                    connection.sendall(request.encode())
+
+                banner = connection.recv(4096)
+
+            return banner.decode(
+                "utf-8", errors="replace"
+            ).strip() or "No banner received"
+
+    except socket.timeout:
+        return "Connection or banner timeout"
+
+    except OSError as error:
+        return f"Connection failed: {error}"
+
+
+def main():
+    print("Cybersecurity Banner Grabber")
+    print("Scan Date:", datetime.now())
+
+    target = input("Enter authorized IP or hostname: ").strip()
+
+    ports = input(
+        "Enter port numbers separated by commas: "
+    )
+
+    results = []
+
+    for item in ports.split(","):
+        try:
+            port = int(item.strip())
+
+            if not 1 <= port <= 65535:
+                print(f"Invalid port: {port}")
+                continue
+
+        except ValueError:
+            print(f"Invalid port: {item}")
+            continue
+
+        banner = grab_banner(target, port)
+
+        print(f"\nTarget: {target}")
+        print(f"Port: {port}")
+        print(f"Banner: {banner}")
+        print("-" * 50)
+
+        results.append([target, port, banner])
+
+    with open("banner_report.csv", "w", newline="",
+              encoding="utf-8") as file:
+
+        writer = csv.writer(file)
+        writer.writerow(["Target", "Port", "Banner"])
+        writer.writerows(results)
+
+    print("\nBanner grabbing completed.")
+    print("Results saved to banner_report.csv")
+
+
+if __name__ == "__main__":
+    main()
